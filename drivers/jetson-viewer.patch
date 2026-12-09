@@ -1,0 +1,51 @@
+diff --git a/app/dvs_streamer/python/run.py b/app/dvs_streamer/python/run.py
+index 3d1b2cc..b387825 100755
+--- a/app/dvs_streamer/python/run.py
++++ b/app/dvs_streamer/python/run.py
+@@ -32,6 +32,8 @@ def main():
+     ap = argparse.ArgumentParser()
+     ap.add_argument('action', choices=['start', 'stop', 'status'])
+     ap.add_argument('--no-web', action='store_true', help='웹 서버 없이 수신기만 시작')
++    ap.add_argument('--port', type=int, default=8091, choices=range(1, 65536),
++                    metavar='PORT', help='웹 뷰어 포트 (기본 8091)')
+     ap.add_argument('--settings', type=Path, default=BASE/'settings/Delta_10_2000FPS_RAW2.txt',
+                     help='센서 setfile (dvs_streamer 가 레지스터 목록으로 넘김)')
+     args = ap.parse_args()
+@@ -47,7 +49,7 @@ def main():
+         os.mkfifo(control, 0o600)
+         # dvs_streamer | viewer.py : viewer 가 화면을 받아 snapshot.bin 갱신 (+ 웹 서버)
+         viewer = ['python3',str(BASE/'viewer.py'),'--directory',str(STATE),'--control',str(control),
+-                  '--settings',str(args.settings.resolve())]
++                  '--settings',str(args.settings.resolve()), '--port',str(args.port)]
+         viewer += ['--no-http'] if args.no_web else []
+         children = {}
+         try:
+@@ -78,7 +80,7 @@ def main():
+                     if args.no_web:
+                         state, _ = read_snapshot(STATE)
+                     else:
+-                        with urllib.request.urlopen('http://127.0.0.1:8080/stats.json',timeout=1) as response:
++                        with urllib.request.urlopen(f'http://127.0.0.1:{args.port}/stats.json',timeout=1) as response:
+                             state = json.load(response)
+                     if state.get('session_pid') == children['capture'].pid and state['state']=='live' and state['buffers']>0:
+                         break
+@@ -97,7 +99,7 @@ def main():
+                 except subprocess.TimeoutExpired:
+                     print(f'종료 지연 PID {child.pid}: 강제 종료하지 않았습니다.')
+             raise
+-        print('정상 수신 시작 완료 (웹 서버 없음)' if args.no_web else '정상 수신·화면 서버 준비 완료: '+' '.join(f'http://{h}:8080' for h in ['127.0.0.1']+lan_address()))
++        print('정상 수신 시작 완료 (웹 서버 없음)' if args.no_web else '정상 수신·화면 서버 준비 완료: '+' '.join(f'http://{h}:{args.port}' for h in ['127.0.0.1']+lan_address()))
+     elif args.action == 'stop':
+         for name in ('capture','viewer'):
+             pid = process(name)
+diff --git a/dvs b/dvs
+index df08d38..a50b43d 100755
+--- a/dvs
++++ b/dvs
+@@ -10,5 +10,5 @@ action=${1:-start}
+ if (( $# )); then shift; fi
+ case "$action" in
+   start|stop|status) exec python3 "$base/app/run.py" "$action" "$@" ;;
+-  *) echo '사용법: ./dvs [start [--no-web] [--settings 파일] | stop | status]' >&2; exit 2 ;;
++  *) echo '사용법: ./dvs [start [--no-web] [--port 포트] [--settings 파일] | stop | status]' >&2; exit 2 ;;
+ esac

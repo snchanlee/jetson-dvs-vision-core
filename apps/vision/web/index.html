@@ -1,0 +1,163 @@
+<!doctype html>
+<html lang="ko">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <title>실시간 카메라 분석</title>
+    <link rel="stylesheet" href="/styles.css" />
+  </head>
+  <body>
+    <header>
+      <div>
+        <h1>실시간 카메라 분석</h1>
+        <p>객체를 찾고, 궁금한 장면에 질문하세요.</p>
+      </div>
+      <div class="tags">
+        <span class="tag">Jetson에서 로컬 처리</span
+        ><span id="cameraTag" class="tag off">카메라 꺼짐</span>
+      </div>
+    </header>
+    <div class="layout">
+      <section>
+        <div class="card">
+          <div class="cardhead">
+            <h2>카메라</h2>
+            <div class="controls">
+              <button class="primary" id="start">카메라 켜기</button
+              ><button class="ghost" id="stop">끄기</button>
+            </div>
+          </div>
+          <div class="preview" id="preview">
+            <div class="empty" id="emptyCamera">
+              카메라를 켜면 탐지가 시작됩니다.<br />연결된 Jetson 웹캠을
+              사용합니다.
+            </div>
+            <img
+              id="stream"
+              hidden
+              alt="객체 탐지 상자가 표시된 Jetson 웹캠"
+            /><span id="live" class="live" hidden>실시간 객체 탐지</span>
+            <div id="selection" class="selection" hidden></div>
+            <span class="hint" id="dragHint" hidden
+              >드래그해서 질문할 영역을 선택하세요</span
+            >
+          </div>
+          <div class="below row">
+            <span id="roiLabel">전체 화면을 분석합니다</span
+            ><button
+              id="clearRoi"
+              class="ghost"
+              style="padding: 4px 8px; font-size: 11px"
+              hidden
+            >
+              선택 해제
+            </button>
+          </div>
+        </div>
+        <div class="stats">
+          <div class="stat">
+            <label>탐지된 객체</label><strong id="count">—</strong
+            ><small>개</small>
+          </div>
+          <div class="stat">
+            <label>실제 탐지 속도</label><strong id="fps">—</strong
+            ><small>FPS</small>
+          </div>
+          <div class="stat">
+            <label>장면 설명 첫 응답</label><strong id="ttft">—</strong
+            ><small>초</small>
+          </div>
+        </div>
+        <div class="card" style="margin-top: 18px">
+          <div class="cardhead">
+            <h2>변화 이력</h2>
+            <span class="subtle">최근 객체·장면 변화</span>
+          </div>
+          <div class="pad events" id="events">
+            <span class="subtle">카메라를 켜면 변화가 표시됩니다.</span>
+          </div>
+        </div>
+      </section>
+      <section class="stack">
+        <div class="card pad">
+          <div class="row" style="justify-content: space-between">
+            <h2>현재 보이는 객체</h2>
+            <span id="detectorStatus" class="subtle">대기 중</span>
+          </div>
+          <div class="objects" id="objects" style="margin-top: 15px">
+            <span class="subtle">사람·차량·생활용품 80종을 탐지합니다.</span>
+          </div>
+          <div class="confidence">
+            <span>탐지 기준</span
+            ><input
+              id="confidence"
+              aria-label="객체 탐지 신뢰도 기준"
+              type="range"
+              min="20"
+              max="80"
+              value="35"
+            /><span id="confidenceValue">35%</span>
+          </div>
+          <p class="subtle" style="margin-top: 10px">
+            객체를 누르면 해당 영역을 선택합니다. 작은 물체나 가려진 물체는 놓칠
+            수 있습니다.
+          </p>
+        </div>
+        <div class="card pad">
+          <div class="row" style="justify-content: space-between">
+            <h2>장면에 질문하기</h2>
+            <span id="status">설명 모델 확인 중</span>
+          </div>
+          <div class="question">
+            <label class="field" for="prompt">질문</label
+            ><textarea id="prompt">
+지금 보이는 주요 사물과 배치를 한국어로 두 문장으로 설명해 줘. 보이지 않는 것은 추측하지 마.</textarea
+            >
+            <div class="presets">
+              <button
+                data-prompt="지금 보이는 주요 사물과 배치를 한국어로 두 문장으로 설명해 줘. 보이지 않는 것은 추측하지 마."
+              >
+                장면 요약</button
+              ><button
+                data-prompt="사진 속 사람은 무엇을 하고 있는지 한국어로 간결하게 설명해 줘. 사람이 없으면 없다고 말해 줘."
+              >
+                사람의 활동</button
+              ><button
+                data-prompt="사진에서 읽을 수 있는 글자만 그대로 적어 줘. 흐릿하거나 안 보이는 글자는 추측하지 마."
+              >
+                보이는 글자
+              </button>
+            </div>
+          </div>
+          <div class="row" style="margin-top: 15px">
+            <button id="describe" class="primary">현재 장면 설명</button
+            ><select id="length" aria-label="답변 길이">
+              <option value="96">간단히</option>
+              <option value="192">자세히</option></select
+            ><button id="auto">변화 시 자동 설명</button>
+          </div>
+          <p id="autoHint" class="subtle" style="margin-top: 11px">
+            자동 설명은 장면이 바뀔 때만 새로 실행합니다.
+          </p>
+          <div id="answer" class="answer empty" aria-live="polite">
+            카메라를 켜고 질문해 보세요.
+          </div>
+          <div id="metrics" class="timing">
+            설명은 생성되는 즉시 표시됩니다.
+          </div>
+          <details>
+            <summary>처리 상태</summary>
+            <p id="pipeline">실시간 탐지와 장면 설명을 별도로 처리합니다.</p>
+          </details>
+        </div>
+      </section>
+    </div>
+    <footer class="foot">
+      <span
+        >영상을 녹화하거나 외부 AI 서버로 보내지 않습니다. 장면 설명과 글자
+        읽기에는 오인식이 있을 수 있습니다.</span
+      ><span>YOLO26s · Qwen3.5 4B</span>
+    </footer>
+    <script src="/app.js" defer></script>
+  </body>
+</html>

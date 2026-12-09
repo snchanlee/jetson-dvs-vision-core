@@ -1,0 +1,11 @@
+{
+  "backend": "csi",
+  "sensor_id": 0,
+  "sensor_mode": -1,
+  "capture_width": 1920,
+  "capture_height": 1080,
+  "output_width": 640,
+  "output_height": 360,
+  "fps": 30,
+  "flip_method": 0
+}

@@ -1,0 +1,12 @@
+__pycache__/
+*.pyc
+build/
+build-*/
+*.engine
+*.onnx
+*.pt
+*.gguf
+*.log
+*.bin
+*.jpg
+*.jpeg

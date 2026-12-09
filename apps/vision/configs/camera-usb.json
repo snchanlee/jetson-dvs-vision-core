@@ -1,0 +1,10 @@
+{
+  "backend": "usb",
+  "device": "/dev/video0",
+  "fourcc": "MJPG",
+  "capture_width": 640,
+  "capture_height": 480,
+  "output_width": 640,
+  "output_height": 480,
+  "fps": 30
+}

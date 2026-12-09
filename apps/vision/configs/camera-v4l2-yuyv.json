@@ -1,0 +1,10 @@
+{
+  "backend": "v4l2",
+  "device": "/dev/video2",
+  "fourcc": "YUYV",
+  "capture_width": 1280,
+  "capture_height": 720,
+  "output_width": 640,
+  "output_height": 360,
+  "fps": 30
+}

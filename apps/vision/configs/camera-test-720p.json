@@ -1,0 +1,8 @@
+{
+  "backend": "test",
+  "capture_width": 1280,
+  "capture_height": 720,
+  "output_width": 1280,
+  "output_height": 720,
+  "fps": 30
+}

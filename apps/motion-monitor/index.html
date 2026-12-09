@@ -1,0 +1,249 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>카메라 모니터</title>
+<style>
+:root { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; color: #202124; background: #f7f7f6; }
+* { box-sizing: border-box; }
+body { max-width: 1240px; margin: 0 auto; padding: 28px 28px 56px; }
+header { display: flex; justify-content: space-between; align-items: baseline; gap: 16px; margin-bottom: 24px; }
+h1 { margin: 0; font-size: 21px; font-weight: 650; letter-spacing: -.025em; }
+h2 { margin: 0; font-size: 15px; font-weight: 650; }
+a { color: #4e5661; text-decoration: none; font-size: 13px; }
+a:hover { text-decoration: underline; }
+.grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 20px; }
+.row { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.video-heading { margin-bottom: 10px; }
+.muted { color: #70757c; font-size: 12px; }
+.screen { display: block; width: 100%; aspect-ratio: 4 / 3; object-fit: contain; background: #e4e5e4; }
+.video { position: relative; line-height: 0; }
+#spatialOverlay { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; }
+#crop-box { position: absolute; border: 2px solid white; box-shadow: inset 0 0 0 1px #25292d; pointer-events: none; }
+.tools { display: grid; grid-template-columns: 1fr 1fr; gap: 20px; margin-top: 20px; }
+details { border-top: 1px solid #d9dcde; padding-top: 14px; }
+summary { cursor: pointer; font-size: 14px; font-weight: 600; }
+details p, .hint { color: #656b72; font-size: 13px; line-height: 1.6; }
+.buttons { display: flex; flex-wrap: wrap; gap: 8px; margin: 14px 0; }
+button { cursor: pointer; border: 1px solid #cdd0d3; border-radius: 4px; padding: 8px 11px; color: #25292d; background: white; font: inherit; font-size: 13px; }
+button:hover { background: #f0f1f1; }
+button:disabled { opacity: .45; cursor: default; }
+.graph { display: block; width: 100%; height: 72px; margin: 10px 0 2px; }
+.stat { font-size: 24px; font-weight: 600; font-variant-numeric: tabular-nums; }
+.metric { margin-top: 16px; }
+label { font-size: 13px; cursor: pointer; }
+input[type=text] { min-width: 0; flex: 1; padding: 9px 10px; border: 1px solid #cdd0d3; border-radius: 4px; background: white; color: inherit; font: inherit; font-size: 13px; }
+.describe { margin-top: 24px; border-top: 1px solid #d9dcde; padding-top: 15px; }
+.describe form { display: flex; gap: 8px; margin-top: 12px; }
+.description { white-space: pre-wrap; font-size: 14px; line-height: 1.6; }
+pre { white-space: pre-wrap; overflow-wrap: anywhere; font-size: 12px; }
+footer { margin-top: 28px; display: flex; gap: 18px; }
+@media (max-width: 720px) { body { padding: 20px 16px 40px; } .grid, .tools { grid-template-columns: 1fr; } header { margin-bottom: 18px; } }
+</style>
+</head>
+<body>
+<header><h1>카메라 모니터</h1><a id="dvs-viewer">DVS 화면</a></header>
+<main>
+<div class="grid">
+  <section>
+    <div class="row video-heading"><h2>DVS</h2><span id="dvsStatus" class="muted">연결 확인 중</span></div>
+    <canvas class="screen" id="dvsView" width="960" height="720" aria-label="DVS 실시간 영상"></canvas>
+  </section>
+  <section>
+    <div class="row video-heading"><h2>카메라</h2><span id="camStatus" class="muted">연결 확인 중</span></div>
+    <div class="video"><img class="screen" id="cam" alt="카메라 영상"><canvas id="spatialOverlay" width="640" height="480" aria-label="DVS 변화 표시"></canvas><div id="crop-box" hidden></div></div>
+  </section>
+</div>
+<section class="describe" aria-labelledby="describe-title">
+  <div class="row"><h2 id="describe-title">카메라 설명</h2><span id="model-status" class="muted">확인 중</span></div>
+  <div class="buttons"><label>모델 <select id="analysis-model"><option>Qwen3.5-4B</option></select></label><label><input type="checkbox" id="use-motion" checked> 움직인 영역 우선</label><span id="region-status" class="muted"></span></div>
+  <form id="describe-form"><input id="prompt" type="text" maxlength="1200" placeholder="무엇을 확인할까요? (선택)"><button id="describe" type="submit" disabled>설명하기</button><button id="describe-cancel" type="button" hidden>중지</button></form>
+  <p id="description" class="description" aria-live="polite"></p>
+  <details id="benchmark"><summary>전체 화면과 성능 비교</summary>
+    <p id="benchmark-note" class="muted"></p>
+    <table hidden id="benchmark-table">
+      <thead><tr><th>모델</th><th>전체 화면</th><th>DVS 적용</th><th>패치 선택 시 절감</th></tr></thead>
+      <tbody></tbody>
+    </table>
+  </details>
+</section>
+<div class="tools">
+  <details>
+    <summary>시야 보정</summary>
+    <label><input type="checkbox" id="rgb-bounds" checked> 카메라 움직임으로 패치 위치 자동 보정</label>
+    <label><input type="checkbox" id="grid-crop"> 3×3 격자에서 한두 칸 선택</label>
+    <label>모델 입력 <select id="sampling"><option value="auto">자동</option><option value="native">원본 해상도</option><option value="frame320">전체 기준 320픽셀</option><option value="region320">선택 영역 기준 320픽셀</option></select></label>
+    <div class="buttons" id="direction-options" hidden><label><input type="checkbox" id="flip-x" checked> 좌우 반전</label><label><input type="checkbox" id="flip-y" checked> 상하 반전</label></div>
+    <details><summary>표식으로 정밀 보정</summary>
+    <p><a href="/marker.svg" target="_blank" rel="noopener">표식 열기 · A4 인쇄</a></p>
+    <p>흰 여백을 남겨 인쇄하고, 두 카메라가 함께 보는 같은 평면에서 20초 동안 좌우·위아래로 움직여 주세요. 표식은 가리지 마세요.</p>
+    <div class="buttons"><button id="cal-marker">표식으로 자동 보정</button><button id="cal-cancel">취소</button><button id="cal-previous">이전 보정 불러오기</button></div>
+    <details><summary>다른 보정 방법</summary><p>표식 없이 움직임으로 추정하거나, 같은 지점 다섯 쌍을 직접 선택할 수 있습니다.</p><div class="buttons"><button id="cal-auto">움직임으로 추정</button><button id="cal-start">수동 보정 시작</button><button id="cal-undo">마지막 점 취소</button><button id="cal-clear">보정 지우기</button></div></details>
+    <p id="cal-status">보정되지 않음</p>
+    <label><input type="checkbox" id="show-overlay"> 카메라에 DVS 변화 표시</label>
+    <p id="spatial-result">보정 후 변화를 표시할 수 있습니다.</p>
+    <p class="hint">평면 기준의 근사 보정입니다. 시차와 시간 차이가 있을 수 있으며 보정은 이 브라우저에 저장됩니다.</p>
+    <details><summary>보정 데이터</summary><pre id="cal-export">보정 없음</pre></details></details>
+  </details>
+  <details>
+    <summary>이벤트 통계</summary>
+    <div class="row metric"><div><span class="muted">초당 이벤트</span><div class="stat" id="rate">—</div></div><span class="muted" id="health">확인 중</span></div>
+    <canvas class="graph" id="graph" width="800" height="160" aria-label="이벤트 발생률 그래프"></canvas>
+    <div class="row"><button id="start" disabled>10초 측정</button><div><span class="muted" id="timer">준비 중</span> <span id="score">—</span></div></div>
+    <p class="hint" id="note">측정값은 조명과 센서 설정에 따라 달라집니다.</p>
+  </details>
+</div>
+</main>
+<script src="/motion-region.js"></script>
+<script>
+const $=id=>document.getElementById(id),history=[];let prev=null,challenge=null,last=null,descriptionAbort=null,modelReady=false;
+const motionTracker = new MotionRegion.Tracker();
+const dvsContext = $('dvsView').getContext('2d');
+const dvsImage = dvsContext.createImageData(960,720);
+const dvsPixels = new Uint32Array(dvsImage.data.buffer);
+const rgbBounds = new MotionRegion.RgbBounds();
+const sampleCanvas = document.createElement('canvas');
+sampleCanvas.width = MotionRegion.rgbWidth;
+sampleCanvas.height = MotionRegion.rgbHeight;
+const sampleContext = sampleCanvas.getContext('2d', {willReadFrequently:true});
+let submittedRegion = null;
+const modelSelect = $('analysis-model');
+async function loadModels() {
+  const response = await fetch('/analysis-models', {cache:'no-store'});
+  if (!response.ok) throw Error('model catalog');
+  const catalog = await response.json();
+  modelSelect.replaceChildren(...catalog.models.map(name => new Option(name,name)));
+  const saved = localStorage.getItem('analysis-model');
+  modelSelect.value = catalog.models.includes(saved) ? saved : catalog.default;
+}
+loadModels().catch(() => { modelSelect.title = '모델 목록을 불러오지 못했습니다.'; });
+modelSelect.onchange = () => localStorage.setItem('analysis-model', modelSelect.value);
+$('benchmark').ontoggle = async () => {
+  const table = $('benchmark-table');
+  if (!$('benchmark').open || !table.hidden) return;
+  try {
+    const response = await fetch('/sparse-benchmark.json');
+    if (!response.ok) throw Error('benchmark');
+    const report = await response.json();
+    $('benchmark-note').textContent = report.date+' · 원본 해상도, 8토큰 완료 평균 · '+report.frames+'장 중 패치 '+report.patches+'장';
+    const rows = report.models.map(model => {
+      const row = document.createElement('tr');
+      for (const value of [model.name,Math.round(model.full_ms)+' ms',Math.round(model.sparse_ms)+' ms',
+                           model.patch_saving_pct.toFixed(1)+'%']) {
+        row.insertCell().textContent = value;
+      }
+      return row;
+    });
+    table.tBodies[0].replaceChildren(...rows);
+    table.hidden = false;
+  } catch { $('benchmark-note').textContent = '측정 결과를 불러오지 못했습니다.'; }
+};
+const viewerUrl = new URL('/', location.href);
+viewerUrl.port = '8091';
+$('dvs-viewer').href = viewerUrl.href;
+const samplingSelect = $('sampling');
+const savedSampling = localStorage.getItem('analysis-sampling');
+if ([...samplingSelect.options].some(o => o.value === savedSampling)) samplingSelect.value = savedSampling;
+samplingSelect.onchange = () => localStorage.setItem('analysis-sampling', samplingSelect.value);
+for (const id of ['use-motion', 'rgb-bounds', 'grid-crop', 'flip-x', 'flip-y']) {
+  const control = $(id), key = 'motion-region-' + id;
+  const saved = localStorage.getItem(key);
+  if (saved !== null) control.checked = saved === 'true';
+  control.onchange = () => { localStorage.setItem(key, control.checked); renderRegion(); };
+}
+function currentRegion() {
+  let policy = 'full';
+  if ($('use-motion').checked && !window.calibrationFreeze) {
+    if (!$('rgb-bounds').checked) policy = 'directional';
+    else if ($('grid-crop').checked) policy = 'grid';
+    else policy = $('prompt').value.trim() ? 'continuous' : 'adaptive';
+  }
+  return MotionRegion.selectRegion(policy, motionTracker, rgbBounds, performance.now(), $('flip-x').checked, $('flip-y').checked);
+}
+function renderRegion() {
+  $('grid-crop').disabled = !$('rgb-bounds').checked || !$('use-motion').checked;
+  $('direction-options').style.display = $('rgb-bounds').checked ? 'none' : 'flex';
+  $('direction-options').hidden = $('rgb-bounds').checked;
+  const roi = descriptionAbort ? submittedRegion : currentRegion();
+  const box = $('crop-box');
+  box.hidden = !roi;
+  let label = '전체 화면';
+  if (roi) {
+    const [left, top, right, bottom] = roi;
+    Object.assign(box.style, {left: left*100+'%', top: top*100+'%', width: (right-left)*100+'%', height: (bottom-top)*100+'%'});
+    const tileCount = Math.round(3*(right-left)) * Math.round(3*(bottom-top));
+    label = roi.every(edge => Number.isInteger(3*edge)) && tileCount <= 2
+      ? '9칸 중 '+tileCount+'칸' : '흰 테두리 안쪽';
+  }
+  $('region-status').textContent = label;
+}
+setInterval(renderRegion, 150);
+function graph(){let c=$('graph'),x=c.getContext('2d'),w=c.width,h=c.height;x.clearRect(0,0,w,h);x.strokeStyle='#515964';x.lineWidth=3;x.beginPath();let m=Math.max(1,...history);history.forEach((v,i)=>{let px=i*w/59,py=h-8-v/m*(h-16);i?x.lineTo(px,py):x.moveTo(px,py)});x.stroke()}
+async function poll(){try{let r=await fetch('/dvs',{cache:'no-store'});if(!r.ok)throw Error();let s=await r.json();last=s;let now=performance.now();if(prev&&s.session_pid===prev.pid&&s.events>=prev.events){let v=(s.events-prev.events)*1000/(now-prev.now);$('rate').textContent=Math.round(v).toLocaleString();history.push(v);if(history.length>60)history.shift();graph()}prev={events:s.events,now,pid:s.session_pid};let fresh=s.state==='live' && Number.isFinite(s.last_good_age) && s.last_good_age<3 && Number.isFinite(s.update_age) && s.update_age<3;$('dvsStatus').textContent=window.calibrationFreeze?'⏸ 보정 중 · 영상 고정':fresh?'연결됨':`수신 멈춤 (${Math.round(s.last_good_age||0)}초)`;$('health').textContent=`버퍼 누락 ${s.stream?.dropped??'—'} · 오류 ${s.stream?.error_buffers??'—'}`;$('start').disabled=!fresh;if(!fresh){$('rate').textContent='—';if(challenge){challenge=null;$('timer').textContent='수신 중단으로 취소됨'}}if(challenge){if(challenge.pid!==s.session_pid||s.events<challenge.events){$('note').textContent='수신 세션이 바뀌어 챌린지를 중단했어요.';challenge=null}else{let left=Math.max(0,10-(now-challenge.start)/1000);$('score').textContent=(s.events-challenge.events).toLocaleString();$('timer').textContent=left?`${left.toFixed(1)}초 남음`:'완료!';if(!left)challenge=null}}}catch(e){$('dvsStatus').textContent='연결 안 됨';$('start').disabled=true;prev=null;if(challenge){challenge=null;$('timer').textContent='연결이 끊겨 중단됨'}}setTimeout(poll,500)}
+$('start').onclick=()=>{if(!last)return;challenge={events:last.events,start:performance.now(),pid:last.session_pid};$('note').textContent='센서 설정·조명·배경 움직임에 따라 점수가 달라져요.'};
+async function dvsFrame() {
+  try {
+    const response = await fetch('/dvs-frame', {cache:'no-store', signal:AbortSignal.timeout(1800)});
+    if (!response.ok) throw Error();
+    const buffer = await response.arrayBuffer();
+    const size = new DataView(buffer).getUint32(0);
+    if (size > 65536 || buffer.byteLength !== 4 + size + 172800) throw Error();
+    const metadata = JSON.parse(new TextDecoder().decode(new Uint8Array(buffer, 4, size)));
+    const packed = new Uint8Array(buffer, 4 + size);
+    const received = performance.now();
+    window.motionDvs = {packed, received, metadata};
+    motionTracker.observe(packed, metadata, received);
+    if (!window.calibrationFreeze) {
+      MotionRegion.unpackPreview(packed, dvsPixels);
+      dvsContext.putImageData(dvsImage, 0, 0);
+    }
+  } catch { motionTracker.reset(); }
+  setTimeout(dvsFrame, 100);
+}
+dvsFrame();
+async function camera(){try{let r=await fetch('/camera-status',{cache:'no-store'});if(!r.ok)throw Error();let s=await r.json();window.motionCamera={status:s,received:performance.now()};$('camStatus').textContent=window.calibrationFreeze?'⏸ 보정 중 · 영상 고정':s.camera_on?'연결됨':'카메라 꺼짐';modelReady=Boolean(s.camera_on&&s.model_ready);$('model-status').textContent=modelReady?'준비됨':'준비 중';$('describe').disabled=!modelReady||Boolean(descriptionAbort)}catch(e){$('camStatus').textContent='연결 안 됨';$('model-status').textContent='연결 안 됨';modelReady=false;$('describe').disabled=true}setTimeout(camera,1000)}
+// Request the next preview only after the previous image finishes loading.
+function cameraFrame() {
+  if (window.calibrationFreeze || !window.motionCamera?.status?.camera_on)
+    return setTimeout(cameraFrame,250);
+  const image = $('cam');
+  image.onload = () => {
+    try {
+      if ($('use-motion').checked && $('rgb-bounds').checked) {
+        const {width,height} = sampleCanvas;
+        sampleContext.drawImage(image,0,0,width,height);
+        rgbBounds.observe(sampleContext.getImageData(0,0,width,height).data,performance.now());
+      }
+    } finally { setTimeout(cameraFrame,$('use-motion').checked && $('rgb-bounds').checked ? 120 : 200); }
+  };
+  image.onerror = () => setTimeout(cameraFrame,1000);
+  image.src = '/camera?t='+Date.now();
+}
+poll();camera();cameraFrame();
+$('describe-form').addEventListener('submit',async event=>{
+  event.preventDefault();if(descriptionAbort||!modelReady)return;
+  const controller=new AbortController();descriptionAbort=controller;$('describe').disabled=true;$('describe-cancel').hidden=false;$('description').textContent=modelSelect.value+' 준비 및 분석 중…';
+  let text='',done=false,pending='',metrics=null;
+  try {
+    submittedRegion = currentRegion();
+    modelSelect.disabled = true;
+    renderRegion();
+    const response=await fetch('/describe',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({model:modelSelect.value,sampling:samplingSelect.value,prompt:$('prompt').value,roi:submittedRegion}),signal:controller.signal});
+    if(!response.ok)throw Error(response.status===409?'이미 다른 설명을 생성하고 있습니다.':'카메라 설명을 시작할 수 없습니다.');
+    if(!response.body)throw Error('설명 응답을 읽을 수 없습니다.');
+    const reader=response.body.getReader(),decoder=new TextDecoder();
+    const consume=line=>{if(!line.trim())return;const item=JSON.parse(line);if(item.type==='text'){text+=item.text||'';$('description').textContent=text;}else if(item.type==='done'){done=true;metrics=item;}else if(item.type==='error')throw Error(item.error||'설명을 생성하지 못했습니다.');};
+    while(true){const part=await reader.read();pending+=decoder.decode(part.value||new Uint8Array(),{stream:!part.done});let end;while((end=pending.indexOf('\n'))>=0){consume(pending.slice(0,end));pending=pending.slice(end+1);}if(part.done)break;}
+    if(pending.trim())consume(pending);if(!done)throw Error('설명이 완료되기 전에 연결이 끊겼습니다.');
+    const area = submittedRegion ? (submittedRegion[2]-submittedRegion[0])*(submittedRegion[3]-submittedRegion[1]) : 1;
+    const region = submittedRegion ? '원본 면적 '+Math.round(area*100)+'%' : '전체 화면';
+    $('description').textContent = text+'\n'+[metrics.model || modelSelect.value,region,metrics.seconds.toFixed(2)+'초'].join(' · ');
+  }catch(error){$('description').textContent=error.name==='AbortError'?(text||'중지됨'):`${text}${text?'\n\n':''}${error.message}`;}
+  finally{descriptionAbort=null;modelSelect.disabled=false;$('describe-cancel').hidden=true;$('describe').disabled=!modelReady;}
+});
+$('describe-cancel').onclick=()=>descriptionAbort?.abort();
+</script>
+<script src="/spatial.js"></script>
+</body>
+</html>
